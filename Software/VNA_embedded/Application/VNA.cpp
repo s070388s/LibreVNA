@@ -131,7 +131,10 @@ static bool needs2LOshift(uint64_t f, uint32_t current2LO, uint32_t IFBW, uint32
 	uint32_t actualFirstIF = actual1LO - actualSource;
 	uint32_t actualFinalIF = actualFirstIF - current2LO;
 	uint32_t IFdeviation = abs(actualFinalIF - HW::getIF2());
-	if(IFdeviation > IFBW / 2) {
+	// Retune when the final IF is off by more than a quarter of the IF bandwidth. With the Kaiser window
+	// an offset of IFBW/2 costs about 1dB in the DFT bin (plus up to 2Hz of 2.LO rounding at low IFBW),
+	// IFBW/4 keeps it below 0.6dB for a few percent more sweep halts.
+	if(IFdeviation > IFBW / 4) {
 		*new2LO = actualFirstIF - HW::getIF2();
 		return true;
 	} else {
@@ -156,13 +159,13 @@ bool VNA::Setup(Protocol::SweepSettings s) {
 	FPGA::SetMode(FPGA::Mode::FPGA);
 	FPGA::WriteRegister(FPGA::Reg::ADCPrescaler, HW::getADCPrescaler());
 	FPGA::WriteRegister(FPGA::Reg::PhaseIncrement, HW::getDFTPhaseInc());
+	settings = s;
 	if(settings.points > FPGA::MaxPoints) {
 		settings.points = FPGA::MaxPoints;
 	}
 	if(settings.dwell_time > HW::Info.limits_maxDwellTime) {
 		settings.dwell_time = HW::Info.limits_maxDwellTime;
 	}
-	settings = s;
 	// calculate factor between adjacent points for log sweep for faster calculation when sweeping
 	logMultiplier = pow((double) settings.f_stop / settings.f_start, 1.0 / (settings.points-1));
 	// Configure sweep
@@ -176,7 +179,7 @@ bool VNA::Setup(Protocol::SweepSettings s) {
 	// has to be one less than actual number of samples
 	FPGA::SetSamplesPerPoint(samplesPerPoint);
 
-	FPGA::SetSettlingTime(s.dwell_time + HW::getPLLSettlingDelay());
+	FPGA::SetSettlingTime(settings.dwell_time + HW::getPLLSettlingDelay());
 
 	// reset unlevel flag if it was set from a previous sweep/mode
 	HW::SetOutputUnlevel(false);
